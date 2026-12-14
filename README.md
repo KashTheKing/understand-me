@@ -37,7 +37,9 @@ Serving HTTP on 127.0.0.1 port 8321 (http://127.0.0.1:8321/) ...
 127.0.0.1 - - [14/Dec/2026 08:12:41] "GET / HTTP/1.1" 200 -
 ```
 
-Without npm, run `python -m http.server 8321 --bind 127.0.0.1` in the folder yourself. Any
+On macOS and Linux the command is usually `python3`, so run
+`python3 -m http.server 8321 --bind 127.0.0.1` in the folder instead of `npm start`. The same
+line with `python` works on Windows without npm. Any
 static server works, but the address must be `localhost` or `127.0.0.1`, or the browser
 will not allow the camera.
 
