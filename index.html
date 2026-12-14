@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>understand-me</title>
+<link rel="icon" href="assets/icon.svg">
+<style>
+  :root { --accent: #d8d4cc; --bg: #0c0b0a; --panel: #151412; --line: #2b2925; --text: #eee9e1; --mute: #918b80; color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { height: 100dvh; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1.5fr) minmax(300px, 1fr); gap: 12px 14px; padding: 14px 16px;
+    background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  .label, h2, .head, .stats, .chip { font: 11px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+  body > header, body > footer { grid-column: 1 / -1; }
+  body > header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  body > header label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
+  body > footer { font-size: 12px; color: var(--mute); }
+  h1 { font-size: 16px; font-weight: 650; }
+  #status { flex: 1; min-width: 120px; color: var(--mute); }
+  select { font: inherit; max-width: 200px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+  button { font: inherit; font-weight: 650; color: var(--bg); background: var(--accent); border: 0; border-radius: 999px; padding: 7px 18px; cursor: pointer; transition: background .4s; }
+  button:disabled, select:disabled { opacity: .5; cursor: default; }
+  button.quiet { background: none; color: var(--mute); border: 1px solid var(--line); font-weight: 400; padding: 3px 12px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  main { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+  #stage { position: relative; flex: none; width: 100%; max-width: calc(62dvh * var(--ar, 1.7778)); aspect-ratio: var(--ar, 1.7778); margin: 0 auto; background: #000; border-radius: 14px; overflow: hidden; }
+  #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+  #overlay { filter: drop-shadow(0 0 5px var(--accent)); }
+  #idle { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--mute); }
+  .on #idle { display: none; }
+  .chip { position: absolute; padding: 6px 12px; border-radius: 999px; background: rgb(0 0 0 / .6); white-space: nowrap; }
+  #hud { top: 12px; left: 12px; }
+  #now { color: var(--accent); font-weight: 700; transition: color .4s; }
+  #fps { top: 12px; right: 12px; }
+  #tag { transform: translate(-50%, -170%); color: var(--accent); border: 1px solid var(--accent); transition: left .1s linear, top .1s linear; }
+  #caption { position: absolute; left: 5%; right: 5%; bottom: 14px; text-align: center; text-shadow: 0 2px 10px #000, 0 0 2px #000; }
+  #caption .words { font-size: clamp(17px, 2.1vw, 27px); line-height: 1.6; }
+
+  /* Each word carries how it was said: --l loudness, --p pitch, both -1..1 against the sentence. */
+  .words { font: 21px/1.75 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+  .w { display: inline-block; font-weight: calc(520 + var(--l) * 330); font-size: calc(1em + var(--l) * .28em); transform: translateY(calc(var(--p) * -.3em)); opacity: calc(.85 + var(--l) * .15); }
+  .pause { color: var(--mute); }
+
+  .meters { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; }
+  .card { background: var(--panel); border-radius: 12px; padding: 12px 14px; }
+  #trace { display: block; width: 100%; height: 76px; margin: 6px 0 2px; }
+  .bar { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; color: var(--mute); }
+  .bar i { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .bar b { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width .08s linear, background .4s; }
+  .bar input { width: 100%; accent-color: var(--accent); }
+
+  aside { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-radius: 14px; }
+  aside > .head { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; }
+  #log { flex: 1; overflow: auto; padding: 0 18px 18px; }
+  #log:empty::before { content: "Press Start and say something. Each phrase shows up here a moment after you finish it, with how you said it: bigger is louder, higher on the line is higher in pitch."; color: var(--mute); }
+  article { padding: 14px 0; border-top: 1px solid var(--line); }
+  article .head { display: flex; justify-content: space-between; color: var(--c); }
+  article time { color: var(--mute); }
+  .cues { font-style: italic; color: var(--c); }
+  .pending .words { color: var(--mute); }
+  .stats { margin-top: 4px; }
+
+  @media (max-width: 880px) {
+    body { display: block; height: auto; }
+    body > * { margin-bottom: 12px; }
+    .meters { grid-template-columns: 1fr; }
+    aside { max-height: 70vh; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>understand-me</h1>
+  <span id="status" role="status"></span>
+  <label>Camera <select id="videoinput"><option value="">Default</option></select></label>
+  <label>Microphone <select id="audioinput"><option value="">Default</option></select></label>
+  <button id="go">Start</button>
+</header>
+
+<main>
+  <div id="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <p id="idle">Press Start, then allow the camera and microphone.</p>
+    <div id="hud" class="chip" hidden><span id="now">listening</span> · <span id="hz">— Hz</span> · <span id="db">— dB</span></div>
+    <div id="fps" class="chip" hidden></div>
+    <div id="tag" class="chip" hidden></div>
+    <div id="caption" aria-hidden="true"></div>
+  </div>
+  <div class="meters">
+    <section class="card" id="voice">
+      <h2>Voice: pitch over the last 8 seconds</h2>
+      <canvas id="trace" width="600" height="152"></canvas>
+      <label class="bar" title="Raise it if room noise reads as voice. Lower it if quiet speech is missed.">mic gate
+        <input id="gate" type="range" min="0.001" max="0.05" step="0.001" value="0.004"></label>
+    </section>
+    <section class="card" id="face"><h2>Face</h2></section>
+    <section class="card" id="body"><h2>Body</h2></section>
+  </div>
+</main>
+
+<aside>
+  <div class="head"><span>Transcript</span><button id="copy" class="quiet">Copy</button></div>
+  <div id="log" role="log"></div>
+</aside>
+
+<footer>
+  Tone labels are estimates from pitch, loudness, pace, expression and posture, not mind reading.
+  Camera, voice and words are all processed on this device. Nothing you say or show is sent anywhere.
+</footer>
+
+<script type="module">
+import { T, rms, detectPitch, describe, look, learn, wordStyles } from './engine.js';
+
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0';
+const MODELS = 'https://storage.googleapis.com/mediapipe-models/';
+const COLORS = { excited: '#ffb020', warm: '#ff8a5c', intense: '#ff4d6a', emphatic: '#f2e25c', questioning: '#5cc8ff',
+  serious: '#98a2ff', soft: '#7fe0c3', hesitant: '#c0a8ff', flat: '#9aa0a6', even: '#d8d4cc' };
+const FACE_KEYS = ['smile', 'browUp', 'browDown', 'frown', 'eyeWide', 'jaw', 'yaw', 'nod', 'roll'];
+const KINDS = ['videoinput', 'audioinput'];
+const RATE = 16000;      // audio rate: what the speech model takes, and plenty for pitch
+const END_MS = 800;      // this much silence ends a phrase
+const PAD_MS = 300;      // kept on each side of a phrase, since pitch misses consonants like "s" and "t"
+const MAX_MS = 20000;    // a phrase is cut here even without a silence
+
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay'), g = overlay.getContext('2d'), log = $('log');
+const clamp01 = x => Math.max(0, Math.min(1, x || 0));
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const node = (tag, cls, ...kids) => { const el = document.createElement(tag); el.className = cls; el.append(...kids); return el; };
+
+// Devices, tracking and words each report on their own, so one does not wipe another's message.
+const status = {};
+const say = (slot, msg) => { status[slot] = msg; $('status').textContent = Object.values(status).filter(Boolean).join(' · '); };
+
+let running = false, stream, actx, analyser, timer, startedAt;
+let face, pose, hands, faceRes, poseRes, handRes, MESH, EDGES, BONES, HAND;
+let accent = COLORS.even, head = null;
+const vis = { sw: NaN, sh: NaN, hand: NaN };   // latest face and body reading, copied into every frame
+for (const k of FACE_KEYS) vis[k] = NaN;
+let frames = [];                               // one sample per 40 ms: voice plus the latest vis
+const base = {};                               // your usual pitch, loudness and posture, learned as you talk
+
+// -------------------------------------------------------------------- devices
+
+// Opens the chosen camera and microphone. A remembered device that has since
+// been unplugged falls back to the default.
+async function openDevices() {
+  const chosen = (kind, rest) => (localStorage[kind] ? { ...rest, deviceId: { exact: localStorage[kind] } } : rest);
+  const open = () => navigator.mediaDevices.getUserMedia({
+    video: chosen('videoinput', { width: 1280, height: 720 }),
+    // Auto gain and noise suppression flatten loudness, which is half the signal here.
+    audio: chosen('audioinput', { autoGainControl: false, noiseSuppression: false, echoCancellation: false }),
+  });
+  try {
+    return await open();
+  } catch (e) {
+    if (!['OverconstrainedError', 'NotFoundError'].includes(e.name) || !KINDS.some(k => localStorage[k])) throw e;
+    KINDS.forEach(k => localStorage.removeItem(k));
+    return open();
+  }
+}
+
+// Fills the two pickers. Browsers hide device names until access is granted,
+// so this runs after Start and whenever something is plugged in.
+async function listDevices() {
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.deviceId && d.label);
+  for (const kind of KINDS) {
+    const mine = devices.filter(d => d.kind === kind);
+    if (!mine.length) continue;
+    const using = stream?.getTracks().find(t => kind.startsWith(t.kind))?.getSettings().deviceId ?? localStorage[kind];
+    $(kind).replaceChildren(...mine.map(d => new Option(d.label, d.deviceId, false, d.deviceId === using)));
+  }
+}
+
+// Start, Stop and both pickers wait for each other, so two streams never open at once.
+async function guarded(work) {
+  const controls = [$('go'), ...KINDS.map($)];
+  controls.forEach(c => { c.disabled = true; });
+  try { await work(); } finally { controls.forEach(c => { c.disabled = false; }); }
+}
+
+// ---------------------------------------------------------------- start, stop
+
+async function start() {
+  try {
+    stream = await openDevices();
+  } catch (e) {
+    return say('device', `Camera or microphone not available: ${e.message}`);
+  }
+  say('device', '');
+  running = true;
+  startedAt ??= performance.now();
+  listDevices();
+  video.srcObject = stream;
+  await video.play();
+  overlay.width = video.videoWidth;
+  overlay.height = video.videoHeight;
+  $('stage').style.setProperty('--ar', video.videoWidth / video.videoHeight);
+
+  actx = new AudioContext({ sampleRate: RATE });
+  const mic = actx.createMediaStreamSource(stream);
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 1024;
+  mic.connect(analyser);
+  await actx.audioWorklet.addModule(TAP);
+  const tap = new AudioWorkletNode(actx, 'tap', { numberOfOutputs: 0 });
+  tap.port.onmessage = e => record(e.data);
+  mic.connect(tap);
+  heardN = 0;
+  noise = Infinity;
+  uttT = performance.now();
+  timer = setInterval(sample, 40);
+
+  document.body.classList.add('on');
+  $('go').textContent = 'Stop';
+  $('hud').hidden = $('fps').hidden = false;
+  requestAnimationFrame(see);
+  if (!hands) loadModels();
+  if (!asr) loadWords();
+}
+
+function stop() {
+  running = false;
+  clearInterval(timer);
+  stream.getTracks().forEach(t => t.stop());
+  actx.close();
+  g.clearRect(0, 0, overlay.width, overlay.height);
+  document.body.classList.remove('on');
+  $('go').textContent = 'Start';
+  $('hud').hidden = $('fps').hidden = $('tag').hidden = true;
+}
+
+async function loadModels() {
+  say('track', 'Loading face, body and hand tracking…');
+  try {
+    const mp = await import(`${MP}/vision_bundle.mjs`);
+    const files = await mp.FilesetResolver.forVisionTasks(`${MP}/wasm`);
+    const make = (Task, path, opts) => {
+      const on = delegate => Task.createFromOptions(files, { baseOptions: { modelAssetPath: MODELS + path, delegate }, runningMode: 'VIDEO', ...opts });
+      return on('GPU').catch(() => on('CPU'));
+    };
+    MESH = mp.FaceLandmarker.FACE_LANDMARKS_TESSELATION;
+    EDGES = mp.FaceLandmarker.FACE_LANDMARKS_CONTOURS;
+    HAND = mp.HandLandmarker.HAND_CONNECTIONS;
+    // Arms, torso and legs only: the face mesh and hand skeletons cover the rest.
+    BONES = mp.PoseLandmarker.POSE_CONNECTIONS.filter(c => [c.start, c.end].every(i => i >= 11 && (i < 17 || i > 22)));
+    face = await make(mp.FaceLandmarker, 'face_landmarker/face_landmarker/float16/1/face_landmarker.task', { outputFaceBlendshapes: true });
+    pose = await make(mp.PoseLandmarker, 'pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task');
+    hands = await make(mp.HandLandmarker, 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', { numHands: 2 });
+    say('track', '');
+  } catch (e) {
+    say('track', `Tracking could not load (${e.message}). Voice still works.`);
+  }
+}
+
+// --------------------------------------------------------------------- vision
+
+let lastVideoTime = -1, turn = 0, drawn = 0, prevHands = [], handT = 0;
+
+function see() {
+  if (!running) return;
+  requestAnimationFrame(see);
+  if (!hands || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const now = performance.now();
+  faceRes = face.detectForVideo(video, now);
+  readFace();
+  // ponytail: body and hands take turns, so each runs at half the camera rate.
+  // Run both every frame if your GPU has room.
+  if (turn++ % 2) { poseRes = pose.detectForVideo(video, now); readPose(); }
+  else { handRes = hands.detectForVideo(video, now); readHands(now); }
+  draw();
+  drawn++;
+}
+
+const px = p => [p.x * overlay.width, p.y * overlay.height];
+
+function readFace() {
+  const lm = faceRes.faceLandmarks[0], shapes = faceRes.faceBlendshapes?.[0]?.categories;
+  head = lm ? lm[10] : null;
+  if (!lm || !shapes) { for (const k of FACE_KEYS) vis[k] = NaN; return; }
+  const s = Object.fromEntries(shapes.map(c => [c.categoryName, c.score]));
+  const [nose, eyeA, eyeB, sideA, sideB] = [1, 33, 263, 234, 454].map(i => px(lm[i]));
+  const width = dist(sideA, sideB), eyes = [(eyeA[0] + eyeB[0]) / 2, (eyeA[1] + eyeB[1]) / 2];
+  vis.faceWidth = width;
+  vis.smile = (s.mouthSmileLeft + s.mouthSmileRight) / 2;
+  vis.browUp = (s.browInnerUp + s.browOuterUpLeft + s.browOuterUpRight) / 3;
+  vis.browDown = (s.browDownLeft + s.browDownRight) / 2;
+  vis.frown = (s.mouthFrownLeft + s.mouthFrownRight) / 2;
+  vis.eyeWide = (s.eyeWideLeft + s.eyeWideRight) / 2;
+  vis.jaw = s.jawOpen;
+  // Head pose from where the nose tip sits against the eyes, in face widths.
+  vis.yaw = (nose[0] - eyes[0]) / width;
+  vis.nod = (nose[1] - eyes[1]) / width;
+  vis.roll = Math.atan2(eyeB[1] - eyeA[1], eyeB[0] - eyeA[0]);
+}
+
+function readPose() {
+  const p = poseRes.landmarks[0];
+  if (!p || p[11].visibility < 0.5 || p[12].visibility < 0.5) { vis.sw = vis.sh = vis.shoulders = NaN; return; }
+  const [sA, sB, earA, earB] = [11, 12, 7, 8].map(i => px(p[i]));
+  vis.shoulders = dist(sA, sB);
+  vis.sw = vis.shoulders / overlay.width;
+  vis.sh = ((sA[1] + sB[1]) / 2 - (earA[1] + earB[1]) / 2) / vis.shoulders;
+}
+
+function readHands(now) {
+  const pts = handRes.landmarks.map(h => px(h[9]));
+  if (pts.length && prevHands.length) {
+    // Speed of each hand against the nearest hand last time, in shoulder-widths per second.
+    const scale = vis.shoulders || vis.faceWidth * 2.5 || overlay.width / 3;
+    const moved = pts.reduce((s, p) => s + Math.min(...prevHands.map(q => dist(p, q))), 0) / pts.length;
+    const speed = moved / scale / ((now - handT) / 1000);
+    vis.hand = Number.isFinite(vis.hand) ? 0.6 * vis.hand + 0.4 * speed : speed;
+  } else {
+    vis.hand = pts.length ? 0 : NaN;
+  }
+  prevHands = pts;
+  handT = now;
+}
+
+function draw() {
+  const W = overlay.width, H = overlay.height;
+  g.clearRect(0, 0, W, H);
+  // Pose landmarks carry a visibility score; face and hand ones do not.
+  const lines = (lm, links, color, width, minVis = 0) => {
+    g.beginPath();
+    for (const { start, end } of links) {
+      const a = lm[start], b = lm[end];
+      if (a.visibility < minVis || b.visibility < minVis) continue;
+      g.moveTo(a.x * W, a.y * H);
+      g.lineTo(b.x * W, b.y * H);
+    }
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke();
+  };
+  const dots = (lm, color, r, minVis = 0) => {
+    g.fillStyle = color;
+    for (const p of lm) {
+      if (p.visibility < minVis) continue;
+      g.beginPath();
+      g.arc(p.x * W, p.y * H, r, 0, 7);
+      g.fill();
+    }
+  };
+  for (const lm of faceRes?.faceLandmarks ?? []) { lines(lm, MESH, accent + '70', 1); lines(lm, EDGES, accent, 2); }
+  for (const lm of poseRes?.landmarks ?? []) {
+    lines(lm, BONES, '#ffffffb0', 4, 0.5);
+    dots([...lm.slice(11, 17), ...lm.slice(23)], accent, 6, 0.5);
+  }
+  for (const lm of handRes?.landmarks ?? []) { lines(lm, HAND, '#ffffffd0', 3); dots(lm, accent, 4); }
+}
+
+// ---------------------------------------------------------------------- voice
+
+const buf = new Float32Array(1024);
+let noise = Infinity, ticks = 0, fpsT = 0;
+
+// Each bar: which card it sits in, its label, and its value as 0..1.
+const BARS = [
+  ['voice', 'loudness', (v, f) => (f.db + 60) / 50],
+  ['face', 'smile', v => v.smile],
+  ['face', 'brows up', v => v.browUp],
+  ['face', 'brow furrow', v => v.browDown * 2],
+  ['face', 'jaw open', v => v.jaw],
+  ['face', 'eyes wide', v => v.eyeWide * 2],
+  ['body', 'lean in', v => 0.5 + (v.sw / base.sw - 1) * 2.5],
+  ['body', 'hand motion', v => v.hand / 2],
+  ['body', 'head turn', v => Math.abs(v.yaw) * 4],
+  ['body', 'head tilt', v => Math.abs(v.roll) * 2],
+].map(([card, label, value]) => {
+  const fill = node('b', '');
+  $(card).append(node('div', 'bar', node('span', '', label), node('i', '', fill)));
+  return [fill, value];
+});
+
+function sample() {
+  analyser.getFloatTimeDomainData(buf);
+  const now = performance.now(), level = rms(buf);
+  // The room's noise floor: drops at once, creeps up slowly, so speech does not raise it.
+  noise = level < noise ? level : noise + (level - noise) * 0.001;
+  const raw = detectPitch(buf, RATE, Math.max(T.gate, noise * 3));
+  const f = { t: now, raw, hz: raw, db: 20 * Math.log10(level + 1e-9), ...vis };
+  frames.push(f);
+  // The frame before this one gets the middle of its neighbours' readings:
+  // drops one-frame blips and fills one-frame gaps.
+  const before = frames.at(-3), mid = frames.at(-2);
+  if (before) mid.hz = [before.raw, mid.raw, raw].sort((a, b) => a - b)[1];
+  if (frames.length > 750) frames.shift();   // 30 seconds
+  for (const [fill, value] of BARS) fill.style.width = `${clamp01(value(vis, f)) * 100}%`;
+  trace();
+  if (ticks++ % 6 === 0) hud(now, f);
+}
+
+function hud(now, f) {
+  // The phrase being spoken: back to the last 700 ms silence, 4 s at most.
+  let from = now - 400, voiced = now;
+  for (let i = frames.length - 1; i >= 0 && frames[i].t > now - 4000; i--) {
+    if (frames[i].hz) from = voiced = frames[i].t;
+    else if (voiced - frames[i].t > 700) break;
+  }
+  const live = describe(frames.filter(x => x.t >= from), 0, base);
+  accent = COLORS[live?.tone] ?? COLORS.even;
+  document.documentElement.style.setProperty('--accent', accent);
+  $('now').textContent = live?.tone ?? 'listening';
+  $('hz').textContent = f.hz ? `${Math.round(f.hz)} Hz` : '— Hz';
+  $('db').textContent = `${Math.round(f.db)} dB`;
+  const v = look(frames.filter(x => x.t > now - 1000), base);
+  const tag = $('tag');
+  tag.textContent = [...v.face, ...v.body].join(' · ');
+  tag.hidden = !head || !tag.textContent;
+  if (head) { tag.style.left = `${(1 - head.x) * 100}%`; tag.style.top = `${head.y * 100}%`; }
+  listen(now);
+  if (now - fpsT > 1000) {
+    const words = !asrReady ? 'loading' : `${asrReady === 'webgpu' ? 'gpu' : 'cpu'}${took ? ` ${(took / 1000).toFixed(1)}s` : ''}`;
+    $('fps').textContent = `tracking ${hands ? `${Math.round((drawn * 1000) / (now - fpsT))} fps` : 'loading'} · words ${words}`;
+    drawn = 0;
+    fpsT = now;
+  }
+}
+
+// Pitch contour: one dot per voiced frame, higher is higher, bigger is louder.
+function trace() {
+  const c = $('trace'), x = c.getContext('2d'), recent = frames.slice(-200);
+  x.clearRect(0, 0, c.width, c.height);
+  x.fillStyle = accent;
+  recent.forEach((f, i) => {
+    if (!f.hz) return;
+    const y = c.height * (1 - Math.log(f.hz / T.minHz) / Math.log(T.maxHz / T.minHz));
+    x.beginPath();
+    x.arc(c.width - (recent.length - i) * (c.width / 200), y, 1.5 + clamp01((f.db + 50) / 30) * 5, 0, 7);
+    x.fill();
+  });
+}
+
+// ---------------------------------------------------------------------- words
+
+// The microphone's audio is kept for 30 seconds so each phrase can be handed to
+// the speech model (words.js) once you pause. The model answers with the words
+// and when each was said, which is what lines them up with pitch and loudness.
+
+// Passes the microphone's samples out of the audio thread, 50 ms at a time.
+const TAP = URL.createObjectURL(new Blob([`registerProcessor('tap', class extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(${RATE / 20}); this.n = 0; }
+  process([[samples]]) {
+    if (samples) for (const v of samples) {
+      this.buf[this.n++] = v;
+      if (this.n === this.buf.length) { this.port.postMessage(this.buf.slice()); this.n = 0; }
+    }
+    return true;
+  }
+})`], { type: 'text/javascript' }));
+
+const pcm = new Float32Array(RATE * 30);
+let heardN = 0, heardT = 0;   // samples recorded so far, and when the newest one arrived
+
+function record(block) {
+  for (let i = 0; i < block.length; i++) pcm[(heardN + i) % pcm.length] = block[i];
+  heardN += block.length;
+  heardT = performance.now();
+}
+
+// The audio between two times, and the time of its first sample.
+function clip(from, to) {
+  const at = t => Math.round(heardN - ((heardT - t) * RATE) / 1000);
+  const a = Math.max(at(from), heardN - pcm.length, 0), b = Math.min(at(to), heardN);
+  if (b - a < RATE / 4) return null;
+  const audio = new Float32Array(b - a);
+  for (let i = a; i < b; i++) audio[i - a] = pcm[i % pcm.length];
+  return { audio, t0: heardT - ((heardN - a) * 1000) / RATE };
+}
+
+let asr, asrReady = '';   // 'webgpu' or 'wasm' once the model is loaded
+let job = null;        // the phrase the model is working on
+let uttT = 0;          // frames before this belong to phrases already sent
+let lastLive = 0;
+let took = 0, tookLive = 0;   // how long the last whole-phrase pass and the last caption pass took
+let pendingEl = null;
+
+function loadWords() {
+  say('words', 'Loading the speech model…');
+  asr = new Worker('./words.js', { type: 'module' });
+  asr.onerror = e => say('words', `Speech model could not load (${e.message ?? 'worker error'}). Tone and tracking still run.`);
+  asr.onmessage = ({ data }) => {
+    if (data.progress != null) say('words', data.progress < 100 ? `Downloading the speech model, ${data.progress}% (first run only)` : 'Starting the speech model…');
+    else if (data.failed) say('words', `Speech model could not load (${data.failed}). Tone and tracking still run.`);
+    else if (data.ready) { asrReady = data.ready; uttT = performance.now(); say('words', ''); }
+    else heard(data);
+  };
+}
+
+// Decides when to hand audio to the model: the whole phrase once you pause,
+// and about once a second while you are still talking, for the captions.
+function listen(now) {
+  if (!asrReady || job) return;
+  const said = frames.filter(f => f.t > uttT), first = said.find(f => f.hz);
+  if (!first) return;
+  // The first phrase waiting: from the first voiced frame to the next END_MS of
+  // silence. If the model fell behind there may be more after it; they wait their turn.
+  let last = first, voiced = 0, over = false;
+  for (const f of said) {
+    if (!f.hz) continue;
+    if ((over = f.t - last.t >= END_MS)) break;
+    last = f;
+    voiced++;
+  }
+  over ||= now - last.t >= END_MS;
+  if (voiced >= 6 && !pendingEl) pending('listening');
+  const done = over || now - first.t >= MAX_MS;
+  // Captions while you talk: not in the first 600 ms, not more than once a
+  // second, and not once you have gone quiet (the whole phrase is about to go).
+  // Where a caption pass takes over 2.5 s it would hold up the phrase, so there
+  // it is only retried every 10 s.
+  if (!done && (now - first.t < 600 || now - lastLive < (tookLive > 2500 ? 10000 : 1000) || now - last.t > 300)) return;
+  const from = Math.max(first.t - PAD_MS, uttT), to = over ? last.t + PAD_MS : Math.min(now, first.t + MAX_MS);
+  if (done) {
+    uttT = to;
+    if (voiced < 12) return pending(false);   // under half a second of voice: a blip, not speech
+  }
+  const c = clip(from, to);
+  if (!c) return;
+  // A frame at time t holds the sound of the 64 ms before it, so words sit half that later in frame time.
+  job = { done, from, to, t0: c.t0 + (buf.length / RATE) * 500, sent: now };
+  lastLive = now;
+  if (done) pending('transcribing');
+  asr.postMessage({ audio: c.audio, timed: done }, [c.audio.buffer]);
+}
+
+// The line for the phrase in progress, so the transcript moves while you talk.
+// pending(false) takes it away.
+function pending(note, words) {
+  if (note === false) { pendingEl?.remove(); pendingEl = null; return; }
+  if (!pendingEl) log.append(pendingEl = node('article', 'pending', node('div', 'head', ''), node('p', 'words', '…')));
+  pendingEl.firstChild.textContent = note;
+  if (words) pendingEl.lastChild.textContent = words.join(' ');
+  log.scrollTop = log.scrollHeight;
+}
+
+// ponytail: syllables by counting vowel groups. Close enough for pace; use a
+// pronunciation dictionary if the rate ever has to be exact.
+const beats = word => Math.max(1, word.toLowerCase().replace(/[^a-z]/g, '').replace(/e$/, '').match(/[aeiouy]+/g)?.length ?? 0);
+
+function heard({ words: all, error }) {
+  const { done, from, to, t0, sent } = job;
+  job = null;
+  if (done) took = performance.now() - sent; else tookLive = performance.now() - sent;
+  if (error) say('words', `Speech model error: ${error}`);
+  // Whisper writes sounds as [BLANK_AUDIO] or (laughs); those are not words.
+  const words = all.filter(w => w.text && !/[[\](){}♪]/.test(w.text));
+  const text = words.map(w => w.text);
+  const said = frames.filter(f => f.t >= from && f.t <= to);
+  if (!done) { if (words.length) { caption(text, [], accent); pending('listening', text); } return; }
+  pending(false);
+  const styles = words.length ? wordStyles(said, words.map(w => t0 + (w.end ?? w.start + 0.3) * 1000), t0 + words[0].start * 1000) : [];
+  // Pace in standard-length words (1.3 syllables), so long words do not read as slow speech.
+  const d = describe(said, Math.round(text.reduce((n, w) => n + beats(w), 0) / 1.3), base);
+  if (!d) return;
+  entry(text, styles, d);
+  if (words.length) caption(text, styles, COLORS[d.tone]);
+}
+
+// One transcript line: tone, the words as they were said, the cues behind the tone.
+function entry(words, styles, d) {
+  learn(base, d.stats);
+  const said = words.length ? wordsEl(words, styles) : node('p', 'words pause', '(no words)');
+  const el = node('article', '', node('div', 'head', d.tone, node('time', '', clock())), said);
+  el.style.setProperty('--c', COLORS[d.tone]);
+  const cues = [d.voice, d.face, d.body].filter(a => a.length).map(a => a.join(', ')).join(' · ');
+  if (cues) el.append(node('p', 'cues', `(${cues})`));
+  el.append(node('p', 'stats', `${Math.round(d.stats.hz)} Hz · ${Math.round(d.stats.db)} dB${d.stats.wpm ? ` · ${Math.round(d.stats.wpm)} words/min` : ''}`));
+  log.append(el);
+  log.scrollTop = log.scrollHeight;
+}
+
+function wordsEl(words, styles) {
+  const p = node('p', 'words');
+  words.forEach((word, i) => {
+    const s = styles[i] ?? { loud: 0, pitch: 0 };
+    if (s.pause) p.append(node('span', 'pause', '…'), ' ');
+    const el = node('span', 'w', word);
+    el.style.setProperty('--l', s.loud.toFixed(2));
+    el.style.setProperty('--p', s.pitch.toFixed(2));
+    p.append(el, ' ');
+  });
+  return p;
+}
+
+function caption(words, styles, color) {
+  const p = wordsEl(words.slice(-14), styles.slice(-14));
+  p.style.color = color;
+  $('caption').replaceChildren(p);
+}
+
+function clock() {
+  const s = Math.floor((performance.now() - startedAt) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// ------------------------------------------------------------------- controls
+
+$('go').onclick = () => guarded(() => (running ? stop() : start()));
+for (const kind of KINDS) {
+  $(kind).onchange = e => guarded(async () => {
+    localStorage[kind] = e.target.value;
+    // A different microphone has a different level, so "louder than usual" starts over.
+    if (kind === 'audioinput') delete base.db;
+    if (running) { stop(); await start(); }
+  });
+}
+navigator.mediaDevices.addEventListener('devicechange', listDevices);
+$('gate').oninput = e => { T.gate = +e.target.value; };
+$('copy').onclick = () => navigator.clipboard.writeText([...log.children].map(a => a.innerText).join('\n\n'));
+if (new URLSearchParams(location.search).has('auto')) guarded(start);   // for headless checks
+</script>
+</body>
+</html>

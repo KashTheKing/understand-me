@@ -1,0 +1,10 @@
+{
+  "name": "understand-me",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npx -y -p wabt wat2wasm engine.wat -o engine.wasm",
+    "check": "node check.mjs",
+    "start": "python -m http.server 8321 --bind 127.0.0.1"
+  }
+}
